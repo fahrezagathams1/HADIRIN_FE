@@ -25,9 +25,9 @@ export default function LoginPage() {
             <span className="text-xl font-black text-white tracking-tighter">H</span>
           </div>
 
-          <div className="space-y-1.5">
+          <div className="space-y-1">
             <h1 className="text-2xl font-bold text-blue-950 dark:text-blue-100 tracking-tight">Masuk Sistem PKL</h1>
-            <p className="text-[13px] text-zinc-600 dark:text-zinc-400">Masuk ke akun Anda</p>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400 font-mono">Masuk ke akun Anda</p>
           </div>
         </div>
 
