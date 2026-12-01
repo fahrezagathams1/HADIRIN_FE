@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Eye, EyeOff } from 'lucide-react'; 
+import { Eye, EyeOff } from 'lucide-react';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -17,36 +17,40 @@ export default function LoginPage() {
 
   return (
     <div className="min-h-screen bg-[#F4F4F5] dark:bg-zinc-950 flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-white dark:bg-zinc-900 rounded-xl border border-zinc-200 dark:border-zinc-800 p-8 shadow-xl space-y-6">
-        
+      <div className="w-full max-w-md bg-white dark:bg-zinc-900 rounded-xl border border-zinc-200 dark:border-zinc-800 p-6 shadow-sm space-y-6">
+
         {/* LOGO HADIRIN & HEADER */}
         <div className="text-center space-y-3">
-          <div className="mx-auto w-12 h-12 rounded-xl bg-gradient-to-br from-blue-900 to-blue-800 border border-blue-700/80 flex items-center justify-center shadow-inner">
-            <span className="text-xl font-black font-mono text-white tracking-tighter">H</span>
+          <div className="mx-auto w-12 h-12 rounded-xl bg-blue-900 border border-blue-800 flex items-center justify-center">
+            <span className="text-xl font-black text-white tracking-tighter">H</span>
           </div>
 
-          <div className="space-y-1">
+          <div className="space-y-1.5">
             <h1 className="text-2xl font-bold text-blue-950 dark:text-blue-100 tracking-tight">Masuk Sistem PKL</h1>
-            <p className="text-xs text-zinc-500 dark:text-zinc-400 font-mono">Masuk ke akun Anda</p>
+            <p className="text-[13px] text-zinc-600 dark:text-zinc-400">Masuk ke akun Anda</p>
           </div>
         </div>
 
         {/* FORM LOGIN */}
-        <form onSubmit={handleLogin} className="space-y-4">
-          <div>
-            <label className="block text-xs font-mono text-zinc-600 dark:text-zinc-400 mb-1.5">Email / Nama Pengguna</label>
+        <form onSubmit={handleLogin} className="space-y-6">
+          <div className="space-y-2">
+            <label className="block text-[12px] text-zinc-600 dark:text-zinc-400 font-medium">
+              Email / Nama Pengguna <span className="text-rose-600 dark:text-rose-400">*</span>
+            </label>
             <input
               type="text"
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="user@gmail.com"
-              className="w-full bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-lg px-3.5 py-2 text-xs font-mono text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 dark:placeholder-zinc-500 focus:outline-none focus:border-blue-700 transition-colors"
+              className="w-full px-4 py-3 text-[13px] bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-xl focus:outline-none focus:border-blue-700 dark:focus:border-blue-500 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 transition-colors font-sans"
             />
           </div>
 
-          <div>
-            <label className="block text-xs font-mono text-zinc-600 dark:text-zinc-400 mb-1.5">Kata Sandi</label>
+          <div className="space-y-2">
+            <label className="block text-[12px] text-zinc-600 dark:text-zinc-400 font-medium">
+              Kata Sandi <span className="text-rose-600 dark:text-rose-400">*</span>
+            </label>
             <div className="relative">
               <input
                 type={showPassword ? 'text' : 'password'}
@@ -54,12 +58,12 @@ export default function LoginPage() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
-                className="w-full bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-lg pl-3.5 pr-10 py-2 text-xs font-mono text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 dark:placeholder-zinc-500 focus:outline-none focus:border-blue-700 transition-colors"
+                className="w-full px-4 py-3 pl-4 pr-10 text-[13px] bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-xl focus:outline-none focus:border-blue-700 dark:focus:border-blue-500 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 transition-colors font-sans"
               />
               <button
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-blue-700 dark:text-blue-400 hover:text-blue-900 dark:hover:text-blue-200 focus:outline-none transition-colors"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-blue-700 dark:text-blue-400 hover:text-blue-900 dark:hover:text-blue-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1 rounded transition-colors"
                 aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
               >
                 {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
@@ -69,16 +73,16 @@ export default function LoginPage() {
 
           <button
             type="submit"
-            className="w-full bg-blue-900 hover:bg-blue-800 text-white text-xs font-mono font-bold py-2.5 rounded-lg transition-colors shadow-sm mt-2"
+            className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-lg bg-blue-900 text-white hover:bg-blue-800 border border-blue-800 transition-colors text-[13px] font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-1"
           >
-            Masuk 
+            Masuk
           </button>
         </form>
 
         {/* PESAN BANTUAN ADMIN */}
-        <div className="text-center pt-2 border-t border-zinc-200 dark:border-zinc-800">
-          <p className="text-[11px] text-zinc-500 dark:text-zinc-400 font-mono">
-            Lupa kata sandi? Hubungi <span className="text-blue-700 dark:text-blue-400 font-semibold">Admin</span> untuk mengatur ulang.
+        <div className="text-center pt-4 border-t border-zinc-200 dark:border-zinc-800">
+          <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+            Lupa kata sandi? Hubungi <span className="text-blue-700 dark:text-blue-400 font-medium">Admin</span> untuk mengatur ulang.
           </p>
         </div>
 

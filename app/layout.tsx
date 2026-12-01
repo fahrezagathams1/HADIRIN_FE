@@ -16,7 +16,7 @@ export default function RootLayout({
       <body className="bg-[#F4F4F5] dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 antialiased min-h-screen">
         <ThemeProvider
           attribute="class"
-          defaultTheme="light"
+          defaultTheme="system"
           enableSystem
           disableTransitionOnChange
         >
