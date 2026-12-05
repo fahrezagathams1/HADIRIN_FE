@@ -3,6 +3,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { useAuth } from '@/contexts/auth-context';
 
 // --- INLINE SVG ICONS ---
 const LayoutIcon = () => (
@@ -26,6 +27,7 @@ const UserIcon = () => (
 
 export default function MentorLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname(); // Untuk mendeteksi halaman mana yang sedang aktif
+  const { logout } = useAuth();
 
   return (
     <div className="flex h-screen bg-[#F4F4F5] dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 font-sans overflow-hidden">
@@ -89,7 +91,11 @@ export default function MentorLayout({ children }: { children: React.ReactNode }
             <UserIcon />
             Profil & Pengaturan
           </Link>
-          <button className="w-full flex items-center gap-3 px-3 py-2 text-rose-300 hover:text-rose-200 text-sm font-medium rounded-xl hover:bg-white/10 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-300">
+          <button
+            type="button"
+            onClick={() => logout()}
+            className="w-full flex items-center gap-3 px-3 py-2 text-rose-300 hover:text-rose-200 text-sm font-medium rounded-xl hover:bg-white/10 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-300"
+          >
             <div className="w-6 h-6 rounded-full bg-white/10 flex items-center justify-center text-[10px] font-bold text-white">
               B
             </div>

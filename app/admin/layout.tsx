@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import NotificationBell from './components/NotificationBell';
+import { useAuth } from '@/contexts/auth-context';
 
 // --- INLINE SVG ICONS (Lucide Style - 18x18) ---
 const LayoutIcon = () => (
@@ -32,6 +33,7 @@ export default function AdminLayout({
 }) {
   const pathname = usePathname();
   const [searchQuery, setSearchQuery] = useState('');
+  const { logout } = useAuth();
 
   const navigation = [
     { id: '/admin', label: 'Dashboard', icon: LayoutIcon },
@@ -97,7 +99,11 @@ export default function AdminLayout({
             <UserIcon />
             Profil & Pengaturan
           </Link>
-          <button className="w-full flex items-center gap-3 px-3 py-2 text-rose-300 hover:text-rose-200 text-sm font-medium rounded-xl hover:bg-white/10 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-300">
+          <button
+            type="button"
+            onClick={() => logout()}
+            className="w-full flex items-center gap-3 px-3 py-2 text-rose-300 hover:text-rose-200 text-sm font-medium rounded-xl hover:bg-white/10 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-rose-300"
+          >
             <div className="w-6 h-6 rounded-full bg-white/10 flex items-center justify-center text-[10px] font-bold text-white">
               A
             </div>
