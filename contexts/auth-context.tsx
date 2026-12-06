@@ -38,20 +38,44 @@ const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
-  // Hanya perlu memuat ulang bila ada token yang harus divalidasi via /me.
-  const [loading, setLoading] = useState(() => !!getToken());
+
+  /**
+   * Selalu mulai dengan loading=true — termasuk saat render server — supaya
+   * output SSR dan render hidrasi pertama di klien identik (mencegah
+   * hydration mismatch). Effect segera menyelesaikan status: tanpa token →
+   * loading=false; ada token → setelah GET /me selesai.
+   */
+  const [loading, setLoading] = useState(true);
 
   /** Hidrasi data user dari endpoint /me saat ada token. */
   useEffect(() => {
+    let active = true;
     const token = getToken();
+
+    const settle = () => {
+      if (active) setLoading(false);
+    };
+
     if (!token) {
-      return;
+      // Tidak ada token: status selesai. Difer ke mikrotask supaya jalur ini
+      // sama asynchronous dengan jalur fetch (hindari setState sinkron di effect).
+      Promise.resolve().then(settle);
+      return () => {
+        active = false;
+      };
     }
+
     api
       .get<{ success: boolean; data: User }>('/me')
-      .then((response) => setUser(response.data.data))
+      .then((response) => {
+        if (active) setUser(response.data.data);
+      })
       .catch(() => clearSession())
-      .finally(() => setLoading(false));
+      .finally(settle);
+
+    return () => {
+      active = false;
+    };
   }, []);
 
   const login = useCallback(async (email: string, password: string) => {

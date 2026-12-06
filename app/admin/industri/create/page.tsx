@@ -4,17 +4,19 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 
+import ConfirmDialog from '../../components/ConfirmDialog';
+import { CompanyPayload, createCompany } from '@/lib/admin';
+import { extractApiError, extractFieldErrors, isForbidden } from '@/lib/api-error';
+
 // ==========================================
 // TYPES
 // ==========================================
 interface PartnerFormData {
   name: string;
-  sector: string;
-  city: string;
-  quota: number;
   address: string;
-  mentorName: string;
-  mentorContact: string;
+  phone: string;
+  email: string;
+  supervisorName: string;
 }
 
 // ==========================================
@@ -119,43 +121,71 @@ export default function CreateMitraPage() {
 
   const [formData, setFormData] = useState<PartnerFormData>({
     name: '',
-    sector: '',
-    city: '',
-    quota: 5,
     address: '',
-    mentorName: '',
-    mentorContact: '',
+    phone: '',
+    email: '',
+    supervisorName: '',
   });
 
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+
+  // State dialog konfirmasi sebelum POST dikirim
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
 
   // ==========================================
   // HANDLE CHANGE
   // ==========================================
-  const handleChange = (
-    field: keyof PartnerFormData,
-    value: string | number
-  ) => {
-    setFormData((prev) => ({
-      ...prev,
-      [field]: value,
-    }));
+  const handleChange = (field: keyof PartnerFormData, value: string) => {
+    setFormData((prev) => ({ ...prev, [field]: value }));
+    if (fieldErrors[field]) {
+      setFieldErrors((prev) => {
+        const next = { ...prev };
+        delete next[field];
+        return next;
+      });
+    }
   };
 
   // ==========================================
-  // HANDLE SUBMIT
+  // HANDLE SUBMIT — buka dialog konfirmasi dulu
   // ==========================================
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    setIsSubmitting(true);
+    setFormError(null);
+    setFieldErrors({});
+    setConfirmOpen(true);
+  };
 
-    // Temporary: simulasi submit
-    console.log('Data Mitra Industri:', formData);
+  /** Baru setelah admin menekan "Ya, Simpan" request POST dikirim. */
+  const handleConfirmSubmit = async () => {
+    setSubmitting(true);
 
-    setTimeout(() => {
-      alert('Mitra industri berhasil ditambahkan!');
+    const payload: CompanyPayload = {
+      name: formData.name,
+      address: formData.address || null,
+      phone: formData.phone || null,
+      email: formData.email || null,
+      supervisor_name: formData.supervisorName || null,
+    };
+
+    try {
+      await createCompany(payload);
       router.push('/admin/industri');
-    }, 500);
+    } catch (error) {
+      setConfirmOpen(false);
+      if (isForbidden(error)) {
+        setFormError('Akses ditolak: hanya admin yang dapat menambahkan mitra industri.');
+      } else {
+        setFieldErrors(extractFieldErrors(error));
+        setFormError(
+          extractApiError(error, 'Gagal menambahkan mitra industri. Periksa kembali isian form.')
+        );
+      }
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -181,12 +211,20 @@ export default function CreateMitraPage() {
         </p>
       </div>
 
+      {/* PESAN ERROR */}
+      {formError && (
+        <div className="bg-rose-50 dark:bg-rose-950 border border-rose-200 dark:border-rose-900 rounded-lg px-4 py-3 text-[13px] text-rose-700 dark:text-rose-300">
+          {formError}
+        </div>
+      )}
+
       {/* ==========================================
           FORM
       ========================================== */}
       <form
         onSubmit={handleSubmit}
         className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-sm rounded-xl overflow-hidden"
+        noValidate
       >
         {/* ==========================================
             FORM HEADER
@@ -196,7 +234,7 @@ export default function CreateMitraPage() {
             Informasi Mitra Industri
           </h2>
           <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-1">
-            Lengkapi informasi perusahaan, kuota, serta kontak pembimbing lapangan dengan benar.
+            Lengkapi informasi perusahaan beserta kontak pembimbing lapangan dengan benar.
           </p>
         </div>
 
@@ -218,47 +256,34 @@ export default function CreateMitraPage() {
                 placeholder="Contoh: PT Technology Indonesia"
                 value={formData.name}
                 onChange={(value) => handleChange('name', value)}
-              />
-
-              <FormInput
-                label="Bidang / Sektor"
-                placeholder="Contoh: Software House / UI/UX / Otomotif"
-                value={formData.sector}
-                onChange={(value) => handleChange('sector', value)}
+                error={fieldErrors.name}
               />
             </div>
           </FormSection>
 
           {/* ==========================================
-              LOKASI & KAPASITAS
+              LOKASI & KONTAK
           ========================================== */}
           <FormSection
             icon={<MapPinIcon />}
-            title="Lokasi & Kapasitas"
+            title="Lokasi & Kontak"
           >
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
               <FormInput
-                label="Kota / Kabupaten"
-                required
-                placeholder="Contoh: Bandung / Karawang"
-                value={formData.city}
-                onChange={(value) => handleChange('city', value)}
+                label="No. Telepon Perusahaan"
+                placeholder="Contoh: 022-1234567"
+                value={formData.phone}
+                onChange={(value) => handleChange('phone', value)}
+                error={fieldErrors.phone}
               />
 
-              <div className="space-y-2">
-                <label className="block text-[12px] text-zinc-700 dark:text-zinc-300 font-medium">
-                  Kuota Maksimal (Siswa)
-                  <span className="text-rose-600"> *</span>
-                </label>
-                <input
-                  type="number"
-                  required
-                  min={1}
-                  value={formData.quota}
-                  onChange={(e) => handleChange('quota', Number(e.target.value))}
-                  className="w-full px-4 py-3 text-[13px] bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-xl focus:outline-none focus:border-blue-500 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 transition-colors"
-                />
-              </div>
+              <FormInput
+                label="Email Perusahaan"
+                placeholder="Contoh: hr@perusahaan.co.id"
+                value={formData.email}
+                onChange={(value) => handleChange('email', value)}
+                error={fieldErrors.email}
+              />
             </div>
 
             <div className="space-y-2 pt-2">
@@ -270,8 +295,13 @@ export default function CreateMitraPage() {
                 placeholder="Contoh: Jl. Raya Utama No. 88"
                 value={formData.address}
                 onChange={(e) => handleChange('address', e.target.value)}
-                className="w-full px-4 py-3 text-[13px] bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-xl focus:outline-none focus:border-blue-500 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 transition-colors resize-none"
+                className={`w-full px-4 py-3 text-[13px] bg-white dark:bg-zinc-900 border rounded-xl focus:outline-none focus:border-blue-500 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 transition-colors resize-none ${
+                  fieldErrors.address ? 'border-rose-400' : 'border-zinc-300 dark:border-zinc-700'
+                }`}
               />
+              {fieldErrors.address && (
+                <span className="text-[11px] text-rose-600 dark:text-rose-400 block">{fieldErrors.address}</span>
+              )}
             </div>
           </FormSection>
 
@@ -285,16 +315,10 @@ export default function CreateMitraPage() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
               <FormInput
                 label="Nama Pembimbing Lapangan"
-                placeholder="Contoh: Budi Santoso (Lead Dev)"
-                value={formData.mentorName}
-                onChange={(value) => handleChange('mentorName', value)}
-              />
-
-              <FormInput
-                label="Kontak Pembimbing (Email / No. HP)"
-                placeholder="Contoh: budi@techinnov.id / 0812..."
-                value={formData.mentorContact}
-                onChange={(value) => handleChange('mentorContact', value)}
+                placeholder="Contoh: Budi Santoso"
+                value={formData.supervisorName}
+                onChange={(value) => handleChange('supervisorName', value)}
+                error={fieldErrors.supervisor_name}
               />
             </div>
           </FormSection>
@@ -316,16 +340,32 @@ export default function CreateMitraPage() {
           {/* SUBMIT */}
           <button
             type="submit"
-            disabled={isSubmitting}
+            disabled={submitting}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-900 text-white border border-blue-800 hover:bg-blue-800 disabled:opacity-50 disabled:cursor-not-allowed transition-all text-[12px] font-semibold"
           >
             <PlusIcon />
             <span>
-              {isSubmitting ? 'Menyimpan...' : 'Simpan Mitra'}
+              {submitting ? 'Menyimpan...' : 'Simpan Mitra'}
             </span>
           </button>
         </div>
       </form>
+
+      {/* DIALOG KONFIRMASI SEBELUM POST */}
+      <ConfirmDialog
+        open={confirmOpen}
+        title="Apakah Anda yakin?"
+        confirmLabel="Ya, Simpan Mitra"
+        loading={submitting}
+        onCancel={() => (submitting ? undefined : setConfirmOpen(false))}
+        onConfirm={handleConfirmSubmit}
+        message={
+          <>
+            Mitra industri <strong>{formData.name || '(nama belum diisi)'}</strong> akan
+            didaftarkan ke sistem. Pastikan data yang dimasukkan sudah benar.
+          </>
+        }
+      />
     </div>
   );
 }
@@ -362,6 +402,7 @@ interface FormInputProps {
   placeholder: string;
   value: string;
   onChange: (value: string) => void;
+  error?: string;
 }
 
 function FormInput({
@@ -370,6 +411,7 @@ function FormInput({
   placeholder,
   value,
   onChange,
+  error,
 }: FormInputProps) {
   return (
     <div className="space-y-2">
@@ -383,8 +425,13 @@ function FormInput({
         placeholder={placeholder}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="w-full px-4 py-3 text-[13px] bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-xl focus:outline-none focus:border-blue-500 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 transition-colors"
+        className={`w-full px-4 py-3 text-[13px] bg-white dark:bg-zinc-900 border rounded-xl focus:outline-none focus:border-blue-500 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 transition-colors ${
+          error ? 'border-rose-400' : 'border-zinc-300 dark:border-zinc-700'
+        }`}
       />
+      {error && (
+        <span className="text-[11px] text-rose-600 dark:text-rose-400 block">{error}</span>
+      )}
     </div>
   );
 }

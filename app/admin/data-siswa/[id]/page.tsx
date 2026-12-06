@@ -1,36 +1,53 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
+
+import { AdminStudent, deriveStudentStatus, formatDate, getStudent } from '@/lib/admin';
+import { extractApiError } from '@/lib/api-error';
 
 // --- INLINE SVG ICONS ---
 const XIcon = () => (
   <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
 );
 
-const UserIcon = () => (
-  <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-);
-
 export default function AdminDetailSiswaSlidePage() {
   const params = useParams();
-  const studentId = params?.id;
+  const studentId = params?.id as string | undefined;
 
-  // Mock data siswa admin berdasarkan ID
-  const student = {
-    name: 'Adriel Nararya',
-    nisn: '0051234567',
-    school: 'SMKN 1 Bandung',
-    major: 'Rekayasa Perangkat Lunak',
-    company: 'PT Tech Innovation',
-    startDate: '1 Jul 2026',
-    status: 'Aktif',
-    email: 'adriel.nararya@smkn1bandung.sch.id',
-    phone: '+62 812-3456-7890',
-    mentor: 'Budi Santoso, S.Kom',
-    attendanceRate: '98%',
-  };
+  const [student, setStudent] = useState<AdminStudent | null>(null);
+  // Loading diinisialisasi true bila ada ID: fetch berjalan saat komponen dimuat.
+  const [loading, setLoading] = useState(!!studentId);
+  const [loadError, setLoadError] = useState<string | null>(
+    studentId ? null : 'ID siswa tidak ditemukan pada URL.'
+  );
+
+  /** Muat detail siswa dari GET /api/students/{id}. */
+  useEffect(() => {
+    if (!studentId) return;
+
+    let active = true;
+
+    getStudent(studentId)
+      .then((data) => {
+        if (active) setStudent(data);
+      })
+      .catch((error) => {
+        if (active) {
+          setLoadError(
+            extractApiError(error, 'Gagal memuat detail siswa. Mungkin data tidak ditemukan.')
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [studentId]);
 
   return (
     <div className="relative min-h-screen bg-[#F4F4F5] dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 p-6 lg:p-10">
@@ -51,11 +68,15 @@ export default function AdminDetailSiswaSlidePage() {
         <div className="px-6 py-5 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between bg-zinc-50 dark:bg-zinc-800">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-blue-900 border border-blue-800 flex items-center justify-center font-bold text-white">
-              {student.name.charAt(0)}
+              {(student?.user?.name ?? '?').charAt(0)}
             </div>
             <div>
-              <h2 className="text-[15px] font-bold text-zinc-900 dark:text-zinc-100">{student.name}</h2>
-              <p className="text-[12px] text-zinc-500 dark:text-zinc-400 font-mono">NISN: {student.nisn}</p>
+              <h2 className="text-[15px] font-bold text-zinc-900 dark:text-zinc-100">
+                {student?.user?.name ?? 'Memuat…'}
+              </h2>
+              <p className="text-[12px] text-zinc-500 dark:text-zinc-400 font-mono">
+                NIS: {student?.nis ?? '-'}
+              </p>
             </div>
           </div>
 
@@ -70,61 +91,81 @@ export default function AdminDetailSiswaSlidePage() {
 
         {/* BODY KONTEN PANEL (Bisa Di-scroll) */}
         <div className="flex-1 overflow-y-auto p-6 space-y-6">
-
-          {/* Status & Instansi */}
-          <div className="grid grid-cols-2 gap-4">
-            <div className="bg-white dark:bg-zinc-900 p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 space-y-1">
-              <span className="text-[11px] text-zinc-500 dark:text-zinc-400 uppercase tracking-wider font-mono">Status PKL</span>
-              <div className="text-[13px] font-semibold text-emerald-700 dark:text-emerald-400">{student.status}</div>
+          {loading && (
+            <div className="py-16 text-center text-sm text-zinc-500 dark:text-zinc-400 animate-pulse">
+              Memuat detail siswa…
             </div>
-            <div className="bg-white dark:bg-zinc-900 p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 space-y-1">
-              <span className="text-[11px] text-zinc-500 dark:text-zinc-400 uppercase tracking-wider font-mono">Tanggal Mulai</span>
-              <div className="text-[13px] font-semibold text-zinc-900 dark:text-zinc-100 font-mono">{student.startDate}</div>
-            </div>
-          </div>
+          )}
 
-          {/* Sekolah & Perusahaan Mitra */}
-          <div className="bg-white dark:bg-zinc-900 p-5 rounded-xl border border-zinc-200 dark:border-zinc-800 space-y-4">
-            <h3 className="text-[13px] font-bold text-zinc-900 dark:text-zinc-100 border-b border-zinc-200 dark:border-zinc-800 pb-2">Penempatan & Akademik</h3>
-            <div className="space-y-3 text-[13px]">
-              <div className="flex justify-between">
-                <span className="text-zinc-500 dark:text-zinc-400">Asal Sekolah:</span>
-                <span className="text-zinc-900 dark:text-zinc-100 font-medium">{student.school}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-zinc-500 dark:text-zinc-400">Jurusan:</span>
-                <span className="text-zinc-900 dark:text-zinc-100 font-medium">{student.major}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-zinc-500 dark:text-zinc-400">Perusahaan Mitra:</span>
-                <span className="text-zinc-900 dark:text-zinc-100 font-semibold text-blue-700 dark:text-blue-400">{student.company}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-zinc-500 dark:text-zinc-400">Pembimbing Lapangan:</span>
-                <span className="text-zinc-900 dark:text-zinc-100">{student.mentor}</span>
-              </div>
+          {loadError && (
+            <div className="bg-rose-50 dark:bg-rose-950 border border-rose-200 dark:border-rose-900 rounded-xl px-4 py-3 text-[13px] text-rose-700 dark:text-rose-300">
+              {loadError}
             </div>
-          </div>
+          )}
 
-          {/* Informasi Kontak */}
-          <div className="bg-white dark:bg-zinc-900 p-5 rounded-xl border border-zinc-200 dark:border-zinc-800 space-y-4">
-            <h3 className="text-[13px] font-bold text-zinc-900 dark:text-zinc-100 border-b border-zinc-200 dark:border-zinc-800 pb-2">Informasi Kontak</h3>
-            <div className="space-y-2 text-[13px]">
-              <div className="flex justify-between">
-                <span className="text-zinc-500 dark:text-zinc-400">Email:</span>
-                <span className="text-zinc-900 dark:text-zinc-100 font-mono">{student.email}</span>
+          {!loading && !loadError && student && (
+            <>
+              {/* Status & Periode */}
+              <div className="grid grid-cols-2 gap-4">
+                <div className="bg-white dark:bg-zinc-900 p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 space-y-1">
+                  <span className="text-[11px] text-zinc-500 dark:text-zinc-400 uppercase tracking-wider font-mono">Status PKL</span>
+                  <div className="text-[13px] font-semibold text-emerald-700 dark:text-emerald-400">
+                    {deriveStudentStatus(student)}
+                  </div>
+                </div>
+                <div className="bg-white dark:bg-zinc-900 p-4 rounded-xl border border-zinc-200 dark:border-zinc-800 space-y-1">
+                  <span className="text-[11px] text-zinc-500 dark:text-zinc-400 uppercase tracking-wider font-mono">Tanggal Mulai</span>
+                  <div className="text-[13px] font-semibold text-zinc-900 dark:text-zinc-100 font-mono">
+                    {formatDate(student.start_date)}
+                  </div>
+                </div>
               </div>
-              <div className="flex justify-between">
-                <span className="text-zinc-500 dark:text-zinc-400">No. Telepon:</span>
-                <span className="text-zinc-900 dark:text-zinc-100 font-mono">{student.phone}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-zinc-500 dark:text-zinc-400">Tingkat Kehadiran:</span>
-                <span className="text-emerald-700 dark:text-emerald-400 font-mono font-medium">{student.attendanceRate}</span>
-              </div>
-            </div>
-          </div>
 
+              {/* Penempatan & Akademik */}
+              <div className="bg-white dark:bg-zinc-900 p-5 rounded-xl border border-zinc-200 dark:border-zinc-800 space-y-4">
+                <h3 className="text-[13px] font-bold text-zinc-900 dark:text-zinc-100 border-b border-zinc-200 dark:border-zinc-800 pb-2">Penempatan & Akademik</h3>
+                <div className="space-y-3 text-[13px]">
+                  <div className="flex justify-between">
+                    <span className="text-zinc-500 dark:text-zinc-400">Jurusan:</span>
+                    <span className="text-zinc-900 dark:text-zinc-100 font-medium">{student.major}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-zinc-500 dark:text-zinc-400">Perusahaan Mitra:</span>
+                    <span className="text-zinc-900 dark:text-zinc-100 font-semibold text-blue-700 dark:text-blue-400">
+                      {student.company?.name ?? 'Belum ditempatkan'}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-zinc-500 dark:text-zinc-400">Pembimbing Lapangan:</span>
+                    <span className="text-zinc-900 dark:text-zinc-100">
+                      {student.company?.supervisor_name ?? '-'}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-zinc-500 dark:text-zinc-400">Tanggal Selesai:</span>
+                    <span className="text-zinc-900 dark:text-zinc-100 font-mono">
+                      {formatDate(student.end_date)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Informasi Kontak */}
+              <div className="bg-white dark:bg-zinc-900 p-5 rounded-xl border border-zinc-200 dark:border-zinc-800 space-y-4">
+                <h3 className="text-[13px] font-bold text-zinc-900 dark:text-zinc-100 border-b border-zinc-200 dark:border-zinc-800 pb-2">Informasi Kontak</h3>
+                <div className="space-y-2 text-[13px]">
+                  <div className="flex justify-between">
+                    <span className="text-zinc-500 dark:text-zinc-400">Email:</span>
+                    <span className="text-zinc-900 dark:text-zinc-100 font-mono">{student.user?.email ?? '-'}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-zinc-500 dark:text-zinc-400">No. Telepon:</span>
+                    <span className="text-zinc-900 dark:text-zinc-100 font-mono">{student.phone ?? '-'}</span>
+                  </div>
+                </div>
+              </div>
+            </>
+          )}
         </div>
 
         {/* FOOTER PANEL (AKSI) */}

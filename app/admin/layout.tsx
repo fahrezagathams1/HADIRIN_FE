@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import NotificationBell from './components/NotificationBell';
+import AdminGuard from './components/AdminGuard';
 import { useAuth } from '@/contexts/auth-context';
 
 // --- INLINE SVG ICONS (Lucide Style - 18x18) ---
@@ -33,7 +34,17 @@ export default function AdminLayout({
 }) {
   const pathname = usePathname();
   const [searchQuery, setSearchQuery] = useState('');
-  const { logout } = useAuth();
+  const { user, logout } = useAuth();
+
+  // Inisial untuk avatar (mis. "Administrator" → "AD").
+  const initials = user
+    ? user.name
+        .trim()
+        .split(/\s+/)
+        .slice(0, 2)
+        .map((part) => part.charAt(0).toUpperCase())
+        .join('')
+    : 'AD';
 
   const navigation = [
     { id: '/admin', label: 'Dashboard', icon: LayoutIcon },
@@ -138,19 +149,23 @@ export default function AdminLayout({
 
             <Link href="/admin/profil" className="flex items-center gap-3 hover:opacity-80 transition-opacity">
               <div className="w-8 h-8 bg-blue-900 border border-blue-800 rounded-xl flex items-center justify-center text-white text-xs font-bold">
-                AD
+                {initials}
               </div>
               <div className="text-left">
-                <span className="text-xs font-bold text-zinc-900 dark:text-zinc-100 block leading-none">Admin Utama</span>
-                <span className="text-[10px] text-zinc-500 dark:text-zinc-400 block mt-1">admin@hadirin.id</span>
+                <span className="text-xs font-bold text-zinc-900 dark:text-zinc-100 block leading-none">
+                  {user?.name ?? 'Admin'}
+                </span>
+                <span className="text-[10px] text-zinc-500 dark:text-zinc-400 block mt-1">
+                  {user?.email ?? 'admin@hadirin.id'}
+                </span>
               </div>
             </Link>
           </div>
         </header>
 
-        {/* PAGE CONTENT */}
+        {/* PAGE CONTENT — ditolak aman bila sesi bukan admin */}
         <main className="flex-1 overflow-y-auto p-8 bg-[#F4F4F5] dark:bg-zinc-950">
-          {children}
+          <AdminGuard>{children}</AdminGuard>
         </main>
       </div>
     </div>

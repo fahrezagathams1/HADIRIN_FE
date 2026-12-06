@@ -1,22 +1,22 @@
 'use client';
 
-import React, { useState, Suspense } from 'react';
+import React, { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
+
+import ConfirmDialog from '../../components/ConfirmDialog';
+import { CompanyPayload, getCompany, updateCompany } from '@/lib/admin';
+import { extractApiError, extractFieldErrors, isForbidden } from '@/lib/api-error';
 
 // ==========================================
 // TYPES
 // ==========================================
 interface PartnerFormData {
-  id: string;
   name: string;
-  sector: string;
-  city: string;
   address: string;
-  mentorName: string;
-  mentorContact: string;
-  quota: number;
-  status: 'Aktif' | 'Penuh' | 'Non-Aktif';
+  phone: string;
+  email: string;
+  supervisorName: string;
 }
 
 // ==========================================
@@ -83,23 +83,6 @@ const UserCheckIcon = () => (
   </svg>
 );
 
-const CheckStatusIcon = () => (
-  <svg
-    xmlns="http://www.w3.org/2000/svg"
-    width="16"
-    height="16"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-  >
-    <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
-    <polyline points="22 4 12 14.01 9 11.01" />
-  </svg>
-);
-
 const ArrowLeftIcon = () => (
   <svg
     xmlns="http://www.w3.org/2000/svg"
@@ -141,50 +124,141 @@ const SaveIcon = () => (
 function EditForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const id = searchParams.get('id');
+  const companyId = searchParams.get('id');
+
+  // Loading diinisialisasi true bila ada ID: fetch berjalan saat komponen dimuat.
+  const [loading, setLoading] = useState(!!companyId);
+  const [loadError, setLoadError] = useState<string | null>(
+    companyId ? null : 'ID mitra tidak ditemukan pada URL.'
+  );
+  const [formError, setFormError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   const [formData, setFormData] = useState<PartnerFormData>({
-    id: id || 'IND-001',
-    name: 'PT Tech Innovation Indonesia',
-    sector: 'Software House & Mobile App',
-    city: 'Bandung',
-    address: 'Jl. Soekarno Hatta No. 456',
-    mentorName: 'Budi Santoso (Lead Dev)',
-    mentorContact: 'budi@techinnov.id / 0812-3456-7890',
-    quota: 8,
-    status: 'Aktif',
+    name: '',
+    address: '',
+    phone: '',
+    email: '',
+    supervisorName: '',
   });
 
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  // State dialog konfirmasi sebelum PUT dikirim
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+
+  /** Muat detail perusahaan dari GET /api/companies/{id}. */
+  useEffect(() => {
+    if (!companyId) return;
+
+    let active = true;
+
+    getCompany(companyId)
+      .then((company) => {
+        if (!active) return;
+        setFormData({
+          name: company.name ?? '',
+          address: company.address ?? '',
+          phone: company.phone ?? '',
+          email: company.email ?? '',
+          supervisorName: company.supervisor_name ?? '',
+        });
+      })
+      .catch((error) => {
+        if (active) {
+          setLoadError(
+            extractApiError(error, 'Gagal memuat data mitra. Mungkin data tidak ditemukan.')
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [companyId]);
 
   // ==========================================
   // HANDLE CHANGE
   // ==========================================
-  const handleChange = (
-    field: keyof PartnerFormData,
-    value: string | number
-  ) => {
-    setFormData((prev) => ({
-      ...prev,
-      [field]: value,
-    }));
+  const handleChange = (field: keyof PartnerFormData, value: string) => {
+    setFormData((prev) => ({ ...prev, [field]: value }));
+    if (fieldErrors[field]) {
+      setFieldErrors((prev) => {
+        const next = { ...prev };
+        delete next[field];
+        return next;
+      });
+    }
   };
 
   // ==========================================
-  // HANDLE SUBMIT
+  // HANDLE SUBMIT — buka dialog konfirmasi dulu
   // ==========================================
   const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    setIsSubmitting(true);
-
-    // Simulasi submit data
-    console.log('Update Mitra:', formData);
-
-    setTimeout(() => {
-      alert('Data mitra industri berhasil diperbarui!');
-      router.push('/admin/industri');
-    }, 500);
+    setFormError(null);
+    setFieldErrors({});
+    setConfirmOpen(true);
   };
+
+  /** Baru setelah admin menekan "Ya, Simpan" request PUT dikirim. */
+  const handleConfirmSubmit = async () => {
+    if (!companyId) return;
+
+    setSubmitting(true);
+
+    const payload: CompanyPayload = {
+      name: formData.name,
+      address: formData.address || null,
+      phone: formData.phone || null,
+      email: formData.email || null,
+      supervisor_name: formData.supervisorName || null,
+    };
+
+    try {
+      await updateCompany(companyId, payload);
+      router.push('/admin/industri');
+    } catch (error) {
+      setConfirmOpen(false);
+      if (isForbidden(error)) {
+        setFormError('Akses ditolak: hanya admin yang dapat mengubah data mitra industri.');
+      } else {
+        setFieldErrors(extractFieldErrors(error));
+        setFormError(
+          extractApiError(error, 'Gagal menyimpan perubahan. Periksa kembali isian form.')
+        );
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="max-w-5xl mx-auto px-8 lg:px-10 py-16 text-center text-[13px] text-zinc-500 dark:text-zinc-400 animate-pulse">
+        Memuat data mitra industri…
+      </div>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <div className="max-w-5xl mx-auto px-8 lg:px-10 space-y-6">
+        <Link
+          href="/admin/industri"
+          className="inline-flex items-center gap-1.5 text-[12px] font-medium text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 transition-all"
+        >
+          <ArrowLeftIcon />
+          <span>Kembali</span>
+        </Link>
+        <div className="bg-rose-50 dark:bg-rose-950 border border-rose-200 dark:border-rose-900 rounded-lg px-4 py-3 text-[13px] text-rose-700 dark:text-rose-300">
+          {loadError}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-5xl mx-auto px-8 lg:px-10 pt-0 pb-16 space-y-8">
@@ -205,9 +279,16 @@ function EditForm() {
         </h1>
 
         <p className="text-[13px] text-zinc-600 dark:text-zinc-400 mt-1">
-          Perbarui data perusahaan mitra dan informasi kuota Praktek Kerja Lapangan (PKL).
+          Perbarui data perusahaan mitra dan informasi pembimbing Praktek Kerja Lapangan (PKL).
         </p>
       </div>
+
+      {/* PESAN ERROR */}
+      {formError && (
+        <div className="bg-rose-50 dark:bg-rose-950 border border-rose-200 dark:border-rose-900 rounded-lg px-4 py-3 text-[13px] text-rose-700 dark:text-rose-300">
+          {formError}
+        </div>
+      )}
 
       {/* ==========================================
           FORM
@@ -215,6 +296,7 @@ function EditForm() {
       <form
         onSubmit={handleSubmit}
         className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-sm rounded-xl overflow-hidden"
+        noValidate
       >
         {/* ==========================================
             FORM HEADER
@@ -225,11 +307,11 @@ function EditForm() {
               Informasi Mitra Industri
             </h2>
             <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-1">
-              Ubah rincian profil perusahaan, pembimbing, dan status kerjasama.
+              Ubah rincian profil perusahaan dan kontak pembimbing.
             </p>
           </div>
           <span className="text-[11px] font-mono text-zinc-500 dark:text-zinc-400 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 px-2.5 py-1 rounded-md">
-            ID: {formData.id}
+            ID: {companyId}
           </span>
         </div>
 
@@ -251,41 +333,52 @@ function EditForm() {
                 placeholder="Contoh: PT Tech Innovation Indonesia"
                 value={formData.name}
                 onChange={(value) => handleChange('name', value)}
-              />
-
-              <FormInput
-                label="Bidang / Sektor Industri"
-                required
-                placeholder="Contoh: Software House & Mobile App"
-                value={formData.sector}
-                onChange={(value) => handleChange('sector', value)}
+                error={fieldErrors.name}
               />
             </div>
           </FormSection>
 
           {/* ==========================================
-              LOKASI & ALAMAT
-          ==========================================
+              LOKASI & KONTAK
+          ========================================== */}
           <FormSection
             icon={<MapPinIcon />}
-            title="Lokasi & Alamat"
+            title="Lokasi & Kontak"
           >
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
               <FormInput
-                label="Kota / Kabupaten"
-                required
-                placeholder="Contoh: Bandung"
-                value={formData.city}
-                onChange={(value) => handleChange('city', value)}
+                label="No. Telepon Perusahaan"
+                placeholder="Contoh: 022-1234567"
+                value={formData.phone}
+                onChange={(value) => handleChange('phone', value)}
+                error={fieldErrors.phone}
               />
 
               <FormInput
-                label="Alamat Lengkap"
-                required
+                label="Email Perusahaan"
+                placeholder="Contoh: hr@perusahaan.co.id"
+                value={formData.email}
+                onChange={(value) => handleChange('email', value)}
+                error={fieldErrors.email}
+              />
+            </div>
+
+            <div className="space-y-2 pt-2">
+              <label className="block text-[12px] text-zinc-700 dark:text-zinc-300 font-medium">
+                Alamat Lengkap
+              </label>
+              <textarea
+                rows={3}
                 placeholder="Contoh: Jl. Soekarno Hatta No. 456"
                 value={formData.address}
-                onChange={(value) => handleChange('address', value)}
+                onChange={(e) => handleChange('address', e.target.value)}
+                className={`w-full px-4 py-3 text-[13px] bg-white dark:bg-zinc-900 border rounded-xl focus:outline-none focus:border-blue-500 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 transition-colors resize-none ${
+                  fieldErrors.address ? 'border-rose-400' : 'border-zinc-300 dark:border-zinc-700'
+                }`}
               />
+              {fieldErrors.address && (
+                <span className="text-[11px] text-rose-600 dark:text-rose-400 block">{fieldErrors.address}</span>
+              )}
             </div>
           </FormSection>
 
@@ -299,64 +392,11 @@ function EditForm() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
               <FormInput
                 label="Nama Pembimbing"
-                required
-                placeholder="Contoh: Budi Santoso (Lead Dev)"
-                value={formData.mentorName}
-                onChange={(value) => handleChange('mentorName', value)}
+                placeholder="Contoh: Budi Santoso"
+                value={formData.supervisorName}
+                onChange={(value) => handleChange('supervisorName', value)}
+                error={fieldErrors.supervisor_name}
               />
-
-              <FormInput
-                label="Kontak / Email Pembimbing"
-                required
-                placeholder="Contoh: budi@techinnov.id / 0812-3456-7890"
-                value={formData.mentorContact}
-                onChange={(value) => handleChange('mentorContact', value)}
-              />
-            </div>
-          </FormSection>
-
-          {/* ==========================================
-              KAPASITAS & STATUS
-          ========================================== */}
-          <FormSection
-            icon={<CheckStatusIcon />}
-            title="Kapasitas & Status"
-          >
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              {/* KUOTA PKL */}
-              <div className="space-y-2">
-                <label className="block text-[12px] text-zinc-700 dark:text-zinc-300 font-medium">
-                  Kuota PKL (Jumlah Siswa)
-                  <span className="text-rose-600"> *</span>
-                </label>
-                <input
-                  type="number"
-                  required
-                  min={1}
-                  placeholder="Contoh: 8"
-                  value={formData.quota}
-                  onChange={(e) => handleChange('quota', Number(e.target.value))}
-                  className="w-full px-4 py-3 text-[13px] bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-xl focus:outline-none focus:border-blue-500 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 transition-colors"
-                />
-              </div>
-
-              {/* STATUS KERJASAMA */}
-              <div className="space-y-2">
-                <label className="block text-[12px] text-zinc-700 dark:text-zinc-300 font-medium">
-                  Status Kerjasama
-                  <span className="text-rose-600"> *</span>
-                </label>
-                <select
-                  required
-                  value={formData.status}
-                  onChange={(e) => handleChange('status', e.target.value)}
-                  className="w-full bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-xl px-4 py-3 text-[13px] text-zinc-900 dark:text-zinc-100 focus:outline-none focus:border-blue-500 transition-all cursor-pointer"
-                >
-                  <option value="Aktif">Aktif</option>
-                  <option value="Penuh">Penuh</option>
-                  <option value="Non-Aktif">Non-Aktif</option>
-                </select>
-              </div>
             </div>
           </FormSection>
         </div>
@@ -377,22 +417,39 @@ function EditForm() {
           {/* SUBMIT */}
           <button
             type="submit"
-            disabled={isSubmitting}
+            disabled={submitting}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-900 text-white border border-blue-800 hover:bg-blue-800 disabled:opacity-50 disabled:cursor-not-allowed transition-all text-[12px] font-semibold"
           >
             <SaveIcon />
             <span>
-              {isSubmitting ? 'Menyimpan...' : 'Simpan Perubahan'}
+              {submitting ? 'Menyimpan...' : 'Simpan Perubahan'}
             </span>
           </button>
         </div>
       </form>
+
+      {/* DIALOG KONFIRMASI SEBELUM PUT */}
+      <ConfirmDialog
+        open={confirmOpen}
+        title="Apakah Anda yakin?"
+        confirmLabel="Ya, Simpan Perubahan"
+        loading={submitting}
+        onCancel={() => (submitting ? undefined : setConfirmOpen(false))}
+        onConfirm={handleConfirmSubmit}
+        message={
+          <>
+            Perubahan pada data mitra industri{' '}
+            <strong>{formData.name || '(nama belum diisi)'}</strong> akan disimpan
+            ke sistem. Pastikan data yang dimasukkan sudah benar.
+          </>
+        }
+      />
     </div>
   );
 }
 
 // ==========================================
-// FORM SECTION (Identik dengan create-siswa)
+// FORM SECTION
 // ==========================================
 interface FormSectionProps {
   icon: React.ReactNode;
@@ -415,7 +472,7 @@ function FormSection({ icon, title, children }: FormSectionProps) {
 }
 
 // ==========================================
-// FORM INPUT (Identik dengan create-siswa)
+// FORM INPUT
 // ==========================================
 interface FormInputProps {
   label: string;
@@ -423,6 +480,7 @@ interface FormInputProps {
   placeholder: string;
   value: string;
   onChange: (value: string) => void;
+  error?: string;
 }
 
 function FormInput({
@@ -431,6 +489,7 @@ function FormInput({
   placeholder,
   value,
   onChange,
+  error,
 }: FormInputProps) {
   return (
     <div className="space-y-2">
@@ -444,8 +503,13 @@ function FormInput({
         placeholder={placeholder}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="w-full px-4 py-3 text-[13px] bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-xl focus:outline-none focus:border-blue-500 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 transition-colors"
+        className={`w-full px-4 py-3 text-[13px] bg-white dark:bg-zinc-900 border rounded-xl focus:outline-none focus:border-blue-500 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 transition-colors ${
+          error ? 'border-rose-400' : 'border-zinc-300 dark:border-zinc-700'
+        }`}
       />
+      {error && (
+        <span className="text-[11px] text-rose-600 dark:text-rose-400 block">{error}</span>
+      )}
     </div>
   );
 }

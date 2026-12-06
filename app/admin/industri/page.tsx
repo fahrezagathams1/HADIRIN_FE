@@ -1,114 +1,133 @@
 'use client';
+
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import React, { useState } from 'react';
+
+import ConfirmDialog from '../components/ConfirmDialog';
+import {
+  AdminCompany,
+  AdminStudent,
+  deleteCompany,
+  getCompanies,
+  getStudents,
+} from '@/lib/admin';
+import { extractApiError, isForbidden } from '@/lib/api-error';
 
 // Types
-interface Partner {
-  id: string;
-  name: string;
-  sector: string;
-  city: string;
-  address: string;
-  mentorName: string;
-  mentorContact: string;
-  activeStudents: number;
-  quota: number;
-  status: 'Aktif' | 'Penuh' | 'Non-Aktif';
+interface PartnerRow extends AdminCompany {
+  /** Jumlah siswa yang ditempatkan di perusahaan ini. */
+  studentCount: number;
 }
 
 export default function MitraIndustriPage() {
   const [search, setSearch] = useState('');
-  const [filterStatus, setFilterStatus] = useState('Semua');
 
   // State untuk Slide-Over Detail
-  const [selectedPartner, setSelectedPartner] = useState<Partner | null>(null);
+  const [selectedPartner, setSelectedPartner] = useState<PartnerRow | null>(null);
 
-  // Dummy Data Mitra Industri
-  const [partners, setPartners] = useState<Partner[]>([
-    {
-      id: 'IND-001',
-      name: 'PT Tech Innovation Indonesia',
-      sector: 'Software House & Mobile App',
-      city: 'Bandung',
-      address: 'Jl. Soekarno Hatta No. 456',
-      mentorName: 'Budi Santoso (Lead Dev)',
-      mentorContact: 'budi@techinnov.id / 0812-3456-7890',
-      activeStudents: 5,
-      quota: 8,
-      status: 'Aktif',
-    },
-    {
-      id: 'IND-002',
-      name: 'Digital Creative Studio',
-      sector: 'UI/UX Design & Media',
-      city: 'Bandung',
-      address: 'Jl. Riau No. 12',
-      mentorName: 'Maya Putri (Art Director)',
-      mentorContact: 'maya@digitalcreative.co.id',
-      activeStudents: 3,
-      quota: 5,
-      status: 'Aktif',
-    },
-    {
-      id: 'IND-003',
-      name: 'Nusantara IT Solutions',
-      sector: 'Networking & Cloud Infrastructure',
-      city: 'Jakarta Selatan',
-      address: 'Gedung Cyber 2 Lt. 8',
-      mentorName: 'Hendra Wijaya (Sysadmin)',
-      mentorContact: 'hendra@nusantarait.com',
-      activeStudents: 4,
-      quota: 4,
-      status: 'Penuh',
-    },
-    {
-      id: 'IND-004',
-      name: 'Bengkel & Servis Otomotif Jaya',
-      sector: 'Teknik Kendaraan & Perbengkelan',
-      city: 'Karawang',
-      address: 'Jl. Raya Interchange No. 88',
-      mentorName: 'Ahmad Supardi (Kepala Mekanik)',
-      mentorContact: 'ahmad@jayaauto.com',
-      activeStudents: 2,
-      quota: 6,
-      status: 'Aktif',
-    },
-    {
-      id: 'IND-005',
-      name: 'PT Global Network Services',
-      sector: 'Telecommunication & Fiber Optics',
-      city: 'Karawang',
-      address: 'Kawasan KIIC Lot B-3',
-      mentorName: 'Eko Prasetyo (Field Eng)',
-      mentorContact: 'eko@globalnet.id',
-      activeStudents: 0,
-      quota: 5,
-      status: 'Non-Aktif',
-    },
-  ]);
+  const [partners, setPartners] = useState<PartnerRow[]>([]);
+  // Loading diinisialisasi true: fetch berjalan saat komponen pertama kali dimuat.
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  // State dialog konfirmasi hapus
+  const [deleteTarget, setDeleteTarget] = useState<PartnerRow | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  /** Muat daftar perusahaan + jumlah siswa per perusahaan (sekali saat mount). */
+  useEffect(() => {
+    let active = true;
+
+    Promise.all([getCompanies(), getStudents()])
+      .then(([companies, students]) => {
+        if (!active) return;
+
+        const countByCompany = new Map<number, number>();
+        students.forEach((student: AdminStudent) => {
+          countByCompany.set(
+            student.company_id,
+            (countByCompany.get(student.company_id) ?? 0) + 1
+          );
+        });
+
+        setPartners(
+          companies.map((company) => ({
+            ...company,
+            studentCount: countByCompany.get(company.id) ?? 0,
+          }))
+        );
+      })
+      .catch((error) => {
+        if (active) {
+          setLoadError(
+            extractApiError(
+              error,
+              'Gagal memuat data mitra industri. Periksa koneksi ke server.'
+            )
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Filter Data
   const filteredPartners = partners.filter((partner) => {
     const matchesSearch =
       partner.name.toLowerCase().includes(search.toLowerCase()) ||
-      partner.sector.toLowerCase().includes(search.toLowerCase()) ||
-      partner.city.toLowerCase().includes(search.toLowerCase());
+      (partner.address ?? '').toLowerCase().includes(search.toLowerCase()) ||
+      (partner.supervisor_name ?? '').toLowerCase().includes(search.toLowerCase());
 
-    const matchesStatus =
-      filterStatus === 'Semua' || partner.status === filterStatus;
-
-    return matchesSearch && matchesStatus;
+    return matchesSearch;
   });
 
-  // Handler Hapus dengan Konfirmasi
-  const handleDelete = (id: string, name: string) => {
-    if (window.confirm(`Apakah Anda yakin ingin menghapus mitra "${name}"?`)) {
-      setPartners(partners.filter((p) => p.id !== id));
+  /** Konfirmasi → DELETE /api/companies/{id}. */
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+
+    setDeleting(true);
+    try {
+      await deleteCompany(deleteTarget.id);
+      setPartners((prev) => prev.filter((p) => p.id !== deleteTarget.id));
+      setNotice(`Mitra industri "${deleteTarget.name}" berhasil dihapus.`);
+      setDeleteTarget(null);
+      setSelectedPartner(null);
+    } catch (error) {
+      if (isForbidden(error)) {
+        setNotice('Akses ditolak: hanya admin yang dapat menghapus mitra industri.');
+      } else {
+        setNotice(
+          extractApiError(error, 'Gagal menghapus mitra industri. Coba lagi.')
+        );
+      }
+    } finally {
+      setDeleting(false);
     }
   };
 
   return (
     <div className="space-y-6 text-zinc-900 dark:text-zinc-100 relative">
+      {/* NOTISI SUKSES/ERROR */}
+      {notice && (
+        <div className="flex items-start justify-between gap-3 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg px-4 py-3 text-xs text-zinc-700 dark:text-zinc-300 shadow-sm">
+          <span>{notice}</span>
+          <button
+            type="button"
+            onClick={() => setNotice(null)}
+            className="text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 shrink-0"
+            aria-label="Tutup pesan"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
       {/* HEADER PAGE */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
@@ -139,11 +158,13 @@ export default function MitraIndustriPage() {
       </div>
 
       {/* STATS / METRIK */}
-      <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-sm rounded-lg p-4 flex items-center justify-between">
           <div>
             <span className="text-xs text-zinc-600 dark:text-zinc-400 font-medium block">Total Perusahaan</span>
-            <span className="text-2xl font-black text-blue-950 dark:text-blue-100 mt-1 block">{partners.length}</span>
+            <span className="text-2xl font-black text-blue-950 dark:text-blue-100 mt-1 block">
+              {loading ? '…' : partners.length}
+            </span>
           </div>
           <div className="w-10 h-10 bg-zinc-50 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-800 rounded-md flex items-center justify-center text-zinc-500 dark:text-zinc-400">
             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -154,9 +175,9 @@ export default function MitraIndustriPage() {
 
         <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-sm rounded-lg p-4 flex items-center justify-between">
           <div>
-            <span className="text-xs text-zinc-600 dark:text-zinc-400 font-medium block">Total Kuota PKL</span>
+            <span className="text-xs text-zinc-600 dark:text-zinc-400 font-medium block">Total Siswa Ditempatkan</span>
             <span className="text-2xl font-black text-emerald-700 dark:text-emerald-400 mt-1 block">
-              {partners.reduce((acc, curr) => acc + curr.quota, 0)} Siswa
+              {loading ? '…' : partners.reduce((acc, curr) => acc + curr.studentCount, 0)} Siswa
             </span>
           </div>
           <div className="w-10 h-10 bg-emerald-50 border border-emerald-200 rounded-md flex items-center justify-center text-emerald-600">
@@ -168,23 +189,9 @@ export default function MitraIndustriPage() {
 
         <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-sm rounded-lg p-4 flex items-center justify-between">
           <div>
-            <span className="text-xs text-zinc-600 dark:text-zinc-400 font-medium block">Kuota Terisi</span>
-            <span className="text-2xl font-black text-blue-700 dark:text-blue-400 mt-1 block">
-              {partners.reduce((acc, curr) => acc + curr.activeStudents, 0)} Siswa
-            </span>
-          </div>
-          <div className="w-10 h-10 bg-blue-50 border border-blue-200 rounded-md flex items-center justify-center text-blue-600">
-            <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-            </svg>
-          </div>
-        </div>
-
-        <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-sm rounded-lg p-4 flex items-center justify-between">
-          <div>
-            <span className="text-xs text-zinc-600 dark:text-zinc-400 font-medium block">Sisa Kuota Kosong</span>
+            <span className="text-xs text-zinc-600 dark:text-zinc-400 font-medium block">Mitra tanpa Siswa</span>
             <span className="text-2xl font-black text-amber-700 dark:text-amber-400 mt-1 block">
-              {partners.reduce((acc, curr) => acc + (curr.quota - curr.activeStudents), 0)} Siswa
+              {loading ? '…' : partners.filter((p) => p.studentCount === 0).length}
             </span>
           </div>
           <div className="w-10 h-10 bg-amber-50 border border-amber-200 rounded-md flex items-center justify-center text-amber-600">
@@ -202,7 +209,7 @@ export default function MitraIndustriPage() {
           <div className="relative flex-1 max-w-sm">
             <input
               type="text"
-              placeholder="Cari perusahaan, bidang, atau kota..."
+              placeholder="Cari perusahaan, alamat, atau pembimbing..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               className="w-full pl-9 pr-4 py-2 text-xs bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-md focus:outline-none focus:border-blue-500 text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 font-medium"
@@ -216,119 +223,90 @@ export default function MitraIndustriPage() {
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
             </svg>
           </div>
-
-          <div className="flex items-center gap-2 self-end sm:self-auto">
-            <label className="text-xs text-zinc-600 dark:text-zinc-400 font-medium">Status Kerjasama:</label>
-            <select
-              value={filterStatus}
-              onChange={(e) => setFilterStatus(e.target.value)}
-              className="bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 text-zinc-900 dark:text-zinc-100 text-xs rounded-md px-3 py-2 focus:outline-none focus:border-blue-500 font-medium"
-            >
-              <option value="Semua">Semua Status</option>
-              <option value="Aktif">Aktif</option>
-              <option value="Penuh">Penuh</option>
-              <option value="Non-Aktif">Non-Aktif</option>
-            </select>
-          </div>
         </div>
 
-        {/* TABEL PERUSAHAAN MITRA */}
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="border-b border-zinc-200 dark:border-zinc-800 text-[11px] font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">
-                <th className="py-3 px-3">Perusahaan & Bidang</th>
-                <th className="py-3 px-3">Kota / Alamat</th>
-                <th className="py-3 px-3">Pembimbing Lapangan</th>
-                <th className="py-3 px-3">Kapasitas (Terisi / Total)</th>
-                <th className="py-3 px-3">Status</th>
-                <th className="py-3 px-3 text-right">Aksi</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800 text-xs">
-              {filteredPartners.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="py-8 text-center text-zinc-500 dark:text-zinc-400">
-                    Tidak ada mitra industri yang sesuai dengan kriteria pencarian.
-                  </td>
-                </tr>
-              ) : (
-                filteredPartners.map((item) => {
-                  const percentage = Math.round((item.activeStudents / item.quota) * 100);
+        {/* STATE ERROR */}
+        {loadError && (
+          <div className="bg-rose-50 dark:bg-rose-950 border border-rose-200 dark:border-rose-900 rounded-md px-4 py-3 text-xs text-rose-700 dark:text-rose-300">
+            {loadError}
+          </div>
+        )}
 
-                  return (
+        {/* STATE LOADING */}
+        {loading && (
+          <div className="py-12 text-center text-xs text-zinc-500 dark:text-zinc-400 animate-pulse">
+            Memuat data mitra industri…
+          </div>
+        )}
+
+        {/* TABEL PERUSAHAAN MITRA */}
+        {!loading && !loadError && (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-zinc-200 dark:border-zinc-800 text-[11px] font-bold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider">
+                  <th className="py-3 px-3">Perusahaan</th>
+                  <th className="py-3 px-3">Alamat</th>
+                  <th className="py-3 px-3">Kontak</th>
+                  <th className="py-3 px-3">Pembimbing Lapangan</th>
+                  <th className="py-3 px-3">Siswa Ditempatkan</th>
+                  <th className="py-3 px-3 text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800 text-xs">
+                {filteredPartners.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="py-8 text-center text-zinc-500 dark:text-zinc-400">
+                      {partners.length === 0
+                        ? 'Belum ada mitra industri. Tambahkan mitra baru untuk memulai.'
+                        : 'Tidak ada mitra industri yang sesuai dengan kriteria pencarian.'}
+                    </td>
+                  </tr>
+                ) : (
+                  filteredPartners.map((item) => (
                     <tr key={item.id} className="hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-none">
-                      {/* PERUSAHAAN & BIDANG */}
+                      {/* PERUSAHAAN */}
                       <td className="py-3.5 px-3">
                         <span className="font-bold text-zinc-900 dark:text-zinc-100 block">
                           {item.name}
                         </span>
-                        <span className="text-[10px] text-zinc-500 dark:text-zinc-400 block mt-0.5">
-                          {item.sector} • <span className="font-mono text-zinc-400 dark:text-zinc-500">{item.id}</span>
+                        {item.email && (
+                          <span className="text-[10px] text-zinc-500 dark:text-zinc-400 font-mono block mt-0.5">
+                            {item.email}
+                          </span>
+                        )}
+                      </td>
+
+                      {/* ALAMAT */}
+                      <td className="py-3.5 px-3">
+                        <span className="text-zinc-700 dark:text-zinc-300 font-medium block truncate max-w-[200px]">
+                          {item.address ?? '-'}
                         </span>
                       </td>
 
-                      {/* KOTA & ALAMAT */}
+                      {/* KONTAK */}
                       <td className="py-3.5 px-3">
-                        <span className="text-zinc-900 dark:text-zinc-100 font-medium block">
-                          {item.city}
-                        </span>
-                        <span className="text-[10px] text-zinc-500 dark:text-zinc-400 block truncate max-w-[180px]">
-                          {item.address}
+                        <span className="text-zinc-700 dark:text-zinc-300 font-medium block font-mono">
+                          {item.phone ?? '-'}
                         </span>
                       </td>
 
                       {/* PEMBIMBING LAPANGAN */}
                       <td className="py-3.5 px-3">
                         <span className="text-zinc-700 dark:text-zinc-300 font-medium block">
-                          {item.mentorName}
-                        </span>
-                        <span className="text-[10px] text-zinc-500 dark:text-zinc-400 font-mono block">
-                          {item.mentorContact}
+                          {item.supervisor_name ?? '-'}
                         </span>
                       </td>
 
-                      {/* KAPASITAS KUOTA */}
+                      {/* JUMLAH SISWA */}
                       <td className="py-3.5 px-3">
-                        <div className="flex flex-col gap-1 max-w-[140px]">
-                          <div className="flex justify-between items-center text-[11px]">
-                            <span className="font-bold text-zinc-900 dark:text-zinc-100">
-                              {item.activeStudents} / {item.quota} Siswa
-                            </span>
-                            <span className="text-[10px] text-zinc-500 dark:text-zinc-400">{percentage}%</span>
-                          </div>
-                          <div className="w-full h-1.5 bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-800 rounded-full overflow-hidden">
-                            <div
-                              className={`h-full ${
-                                percentage >= 100
-                                  ? 'bg-amber-500'
-                                  : percentage > 0
-                                  ? 'bg-emerald-500'
-                                  : 'bg-zinc-300'
-                              }`}
-                              style={{ width: `${Math.min(percentage, 100)}%` }}
-                            ></div>
-                          </div>
-                        </div>
-                      </td>
-
-                      {/* STATUS */}
-                      <td className="py-3.5 px-3">
-                        {item.status === 'Aktif' && (
-                          <span className="inline-block px-2.5 py-0.5 text-[10px] font-bold bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 rounded">
-                            Aktif
-                          </span>
-                        )}
-                        {item.status === 'Penuh' && (
-                          <span className="inline-block px-2.5 py-0.5 text-[10px] font-bold bg-amber-50 dark:bg-amber-950 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 rounded">
-                            Kuota Penuh
-                          </span>
-                        )}
-                        {item.status === 'Non-Aktif' && (
-                          <span className="inline-block px-2.5 py-0.5 text-[10px] font-bold bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 border border-zinc-200 dark:border-zinc-800 rounded">
-                            Non-Aktif
-                          </span>
-                        )}
+                        <span className={`inline-block px-2.5 py-0.5 text-[10px] font-bold rounded ${
+                          item.studentCount > 0
+                            ? 'bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
+                            : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 border border-zinc-200 dark:border-zinc-800'
+                        }`}>
+                          {item.studentCount} Siswa
+                        </span>
                       </td>
 
                       {/* AKSI */}
@@ -355,7 +333,7 @@ export default function MitraIndustriPage() {
                           {/* Tombol Hapus */}
                           <button
                             title="Hapus"
-                            onClick={() => handleDelete(item.id, item.name)}
+                            onClick={() => setDeleteTarget(item)}
                             className="px-2.5 py-1 text-[11px] font-medium bg-rose-50 dark:bg-rose-950 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 rounded hover:bg-rose-100"
                           >
                             Hapus
@@ -363,30 +341,21 @@ export default function MitraIndustriPage() {
                         </div>
                       </td>
                     </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        {/* PAGINATION */}
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-4 border-t border-zinc-200 dark:border-zinc-800 text-xs text-zinc-500 dark:text-zinc-400">
-          <span>
-            Menampilkan {filteredPartners.length} dari {partners.length} Mitra Industri
-          </span>
-          <div className="flex gap-1">
-            <button className="px-3 py-1 bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100">
-              Sebelumnya
-            </button>
-            <button className="px-3 py-1 bg-blue-900 border border-blue-900 rounded text-white font-bold">
-              1
-            </button>
-            <button className="px-3 py-1 bg-white dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100">
-              Selanjutnya
-            </button>
+                  ))
+                )}
+              </tbody>
+            </table>
           </div>
-        </div>
+        )}
+
+        {/* RINGKASAN JUMLAH */}
+        {!loading && !loadError && (
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-4 border-t border-zinc-200 dark:border-zinc-800 text-xs text-zinc-500 dark:text-zinc-400">
+            <span>
+              Menampilkan {filteredPartners.length} dari {partners.length} Mitra Industri
+            </span>
+          </div>
+        )}
       </div>
 
       {/* SLIDE-OVER / DRAWER DETAIL MITRA */}
@@ -405,7 +374,7 @@ export default function MitraIndustriPage() {
                 <div className="flex items-center justify-between border-b border-zinc-200 dark:border-zinc-800 pb-4">
                   <div>
                     <span className="text-[10px] font-mono text-zinc-400 dark:text-zinc-500 uppercase tracking-wider block">
-                      {selectedPartner.id}
+                      ID: {selectedPartner.id}
                     </span>
                     <h2 className="text-lg font-bold text-zinc-900 dark:text-zinc-100 mt-0.5">
                       {selectedPartner.name}
@@ -424,52 +393,46 @@ export default function MitraIndustriPage() {
                 {/* Drawer Body */}
                 <div className="space-y-4 text-xs">
                   <div>
-                    <span className="text-zinc-500 dark:text-zinc-400 font-medium block">Bidang / Sektor Industri</span>
-                    <span className="text-zinc-900 dark:text-zinc-100 font-semibold text-sm mt-0.5 block">{selectedPartner.sector}</span>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-4 bg-zinc-50 dark:bg-zinc-800 p-3 rounded-md border border-zinc-200 dark:border-zinc-800">
-                    <div>
-                      <span className="text-zinc-500 dark:text-zinc-400 block">Kota</span>
-                      <span className="text-zinc-900 dark:text-zinc-100 font-medium mt-0.5 block">{selectedPartner.city}</span>
-                    </div>
-                    <div>
-                      <span className="text-zinc-500 dark:text-zinc-400 block">Status Kerjasama</span>
-                      <span className="text-emerald-700 dark:text-emerald-400 font-semibold mt-0.5 block">{selectedPartner.status}</span>
-                    </div>
-                  </div>
-
-                  <div>
                     <span className="text-zinc-500 dark:text-zinc-400 font-medium block">Alamat Lengkap</span>
-                    <span className="text-zinc-700 dark:text-zinc-300 mt-0.5 block">{selectedPartner.address}</span>
+                    <span className="text-zinc-700 dark:text-zinc-300 mt-0.5 block">
+                      {selectedPartner.address ?? '-'}
+                    </span>
+                  </div>
+
+                  <div className="border-t border-zinc-200 dark:border-zinc-800 pt-4 space-y-3">
+                    <h3 className="text-zinc-500 dark:text-zinc-400 font-bold uppercase tracking-wider text-[11px]">Informasi Kontak</h3>
+                    <div>
+                      <span className="text-zinc-500 dark:text-zinc-400 block">Email Perusahaan</span>
+                      <span className="text-zinc-900 dark:text-zinc-100 font-medium font-mono">
+                        {selectedPartner.email ?? '-'}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-zinc-500 dark:text-zinc-400 block">No. Telepon</span>
+                      <span className="text-zinc-900 dark:text-zinc-100 font-medium font-mono">
+                        {selectedPartner.phone ?? '-'}
+                      </span>
+                    </div>
                   </div>
 
                   <div className="border-t border-zinc-200 dark:border-zinc-800 pt-4 space-y-3">
                     <h3 className="text-zinc-500 dark:text-zinc-400 font-bold uppercase tracking-wider text-[11px]">Informasi Pembimbing</h3>
                     <div>
                       <span className="text-zinc-500 dark:text-zinc-400 block">Nama Pembimbing</span>
-                      <span className="text-zinc-900 dark:text-zinc-100 font-medium">{selectedPartner.mentorName}</span>
-                    </div>
-                    <div>
-                      <span className="text-zinc-500 dark:text-zinc-400 block">Kontak / Email</span>
-                      <span className="text-zinc-700 dark:text-zinc-300 font-mono">{selectedPartner.mentorContact}</span>
+                      <span className="text-zinc-900 dark:text-zinc-100 font-medium">
+                        {selectedPartner.supervisor_name ?? '-'}
+                      </span>
                     </div>
                   </div>
 
                   <div className="border-t border-zinc-200 dark:border-zinc-800 pt-4 space-y-3">
-                    <h3 className="text-zinc-500 dark:text-zinc-400 font-bold uppercase tracking-wider text-[11px]">Kapasitas PKL</h3>
-                    <div className="bg-zinc-50 dark:bg-zinc-800 p-3 rounded-md border border-zinc-200 dark:border-zinc-800 space-y-2">
+                    <h3 className="text-zinc-500 dark:text-zinc-400 font-bold uppercase tracking-wider text-[11px]">Penempatan PKL</h3>
+                    <div className="bg-zinc-50 dark:bg-zinc-800 p-3 rounded-md border border-zinc-200 dark:border-zinc-800">
                       <div className="flex justify-between">
-                        <span className="text-zinc-600 dark:text-zinc-400">Siswa Aktif:</span>
-                        <span className="font-bold text-zinc-900 dark:text-zinc-100">{selectedPartner.activeStudents} Siswa</span>
-                      </div>
-                      <div className="flex justify-between">
-                        <span className="text-zinc-600 dark:text-zinc-400">Total Kuota:</span>
-                        <span className="font-bold text-zinc-900 dark:text-zinc-100">{selectedPartner.quota} Siswa</span>
-                      </div>
-                      <div className="flex justify-between border-t border-zinc-200 dark:border-zinc-800 pt-2">
-                        <span className="text-zinc-600 dark:text-zinc-400">Sisa Kuota:</span>
-                        <span className="font-bold text-amber-700 dark:text-amber-400">{selectedPartner.quota - selectedPartner.activeStudents} Siswa</span>
+                        <span className="text-zinc-600 dark:text-zinc-400">Siswa Ditempatkan:</span>
+                        <span className="font-bold text-zinc-900 dark:text-zinc-100">
+                          {selectedPartner.studentCount} Siswa
+                        </span>
                       </div>
                     </div>
                   </div>
@@ -495,6 +458,31 @@ export default function MitraIndustriPage() {
           </div>
         </div>
       )}
+
+      {/* DIALOG KONFIRMASI HAPUS */}
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        title="Apakah Anda yakin?"
+        tone="danger"
+        confirmLabel="Ya, Hapus"
+        loading={deleting}
+        onCancel={() => (deleting ? undefined : setDeleteTarget(null))}
+        onConfirm={handleConfirmDelete}
+        message={
+          deleteTarget ? (
+            <>
+              Mitra industri <strong>{deleteTarget.name}</strong> akan dihapus
+              {deleteTarget.studentCount > 0 ? (
+                <>
+                  {' '}— perusahaan ini masih memiliki <strong>{deleteTarget.studentCount} siswa terdaftar</strong>.
+                  Penghapusan dapat menyebabkan data penempatan siswa ikut terhapus.
+                </>
+              ) : null}
+              . Tindakan ini tidak dapat dibatalkan.
+            </>
+          ) : null
+        }
+      />
     </div>
   );
 }
